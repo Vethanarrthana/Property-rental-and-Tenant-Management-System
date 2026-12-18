@@ -1,0 +1,52 @@
+# Render blueprint: the API (web service) and the daily job (cron).
+# Create it in Render: New > Blueprint > pick this repository. Then fill the values marked sync: false.
+services:
+  - type: web
+    name: rental-manager-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && flask --app wsgi db upgrade
+    startCommand: gunicorn wsgi:app --workers 2 --timeout 60 --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JOB_TOKEN
+        sync: false            # choose a long random value; paste the SAME value into the cron job below
+      - key: DATABASE_URL
+        sync: false            # your Neon POOLED connection string (postgresql+psycopg://...?sslmode=require)
+      - key: CORS_ORIGINS
+        sync: false            # your Vercel address, e.g. https://rental-manager.vercel.app
+      - key: FRONTEND_URL
+        sync: false            # same Vercel address
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+
+  - type: cron
+    name: rental-daily-job
+    runtime: python
+    rootDir: backend
+    schedule: "30 2 * * *"     # 02:30 UTC = 08:00 India time, every day
+    buildCommand: pip install -q requests
+    startCommand: python -c "import os,urllib.request as u; r=u.Request(os.environ['API_URL'].rstrip('/')+'/api/jobs/daily', method='POST', headers={'X-Job-Token': os.environ['JOB_TOKEN']}); print(u.urlopen(r, timeout=120).read().decode())"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: API_URL
+        sync: false            # e.g. https://rental-manager-api.onrender.com
+      - key: JOB_TOKEN
+        sync: false            # must equal the web service's JOB_TOKEN
